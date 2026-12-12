@@ -5,7 +5,7 @@ use myanmar_pay_parser::{
     parse_notification, parse_sms, ParseError, RawNotification, RawSms, WalletPolicyRegistry,
 };
 
-const KBZ_CERT: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+const KBZ_CERT: &str = "eec9e39171288c4ec71ab0f5d7e24a7babe73c48638aa5bcc094a19082846cfc";
 const WAVE_CERT: &str = "2222222222222222222222222222222222222222222222222222222222222222";
 
 #[test]

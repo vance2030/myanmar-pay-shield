@@ -6,7 +6,7 @@ use myanmar_pay_ffi::ffi::{
 };
 use myanmar_pay_ffi::{decode_snapshot, CodecError, PayBridge};
 
-const KBZ_CERT: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+const KBZ_CERT: &str = "eec9e39171288c4ec71ab0f5d7e24a7babe73c48638aa5bcc094a19082846cfc";
 
 #[test]
 fn test_crash_restart_persistence_with_burmese_special_chars() {

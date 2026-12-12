@@ -81,8 +81,14 @@ object EngineCoordinator {
                     appendLog("NOTIF[$pkg]: $res -> $v")
                     return v
                 }
+                appendLog("NOTIF[$pkg]: $res")
+            } else {
+                val detail = obj.optString("detail")
+                // Suppress noisy non-wallet OS notifications; keep spoofing/template errors visible
+                if (detail != "UntrustedPackage") {
+                    appendLog("NOTIF[$pkg]: $res | title=$title | body=$body")
+                }
             }
-            appendLog("NOTIF[$pkg]: $res")
             res
         } catch (t: Throwable) {
             appendLog("NOTIF_ERR[$pkg]: ${t.message}")

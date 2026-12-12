@@ -46,9 +46,9 @@ impl WalletPolicyRegistry {
         let mut reg = Self::empty();
         reg.upsert_policy(WalletPolicy {
             wallet: WalletKind::KbzPay,
-            package_names: vec!["com.kbzbank.kbzpay".to_string()],
+            package_names: vec!["com.kbzbank.kpaycustomer".to_string(), "com.kbzbank.kbzpay".to_string()],
             allowed_cert_sha256: vec![
-                "1111111111111111111111111111111111111111111111111111111111111111".to_string(),
+                "eec9e39171288c4ec71ab0f5d7e24a7babe73c48638aa5bcc094a19082846cfc".to_string(),
             ],
             sms_senders: vec!["KBZPAY".to_string()],
             capability: WalletCapability {
