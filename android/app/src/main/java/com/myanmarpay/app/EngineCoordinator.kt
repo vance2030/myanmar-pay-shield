@@ -39,60 +39,92 @@ object EngineCoordinator {
         if (snap.startsWith("MYPAY1|")) SnapshotStore.saveAtomic(ctx, snap)
     }
 
-    private fun appendLog(msg: String) {
+    fun appendLog(msg: String) {
         logs.add(0, msg)
         if (logs.size > 40) logs.removeAt(logs.lastIndex)
         listener?.invoke()
     }
 
     fun init(ctx: Context): String = synchronized(lock) {
-        try { ensureInitLocked(ctx.applicationContext); "READY" } catch (t: Throwable) { "ERROR: ${t.message}" }
+        try { ensureInitLocked(ctx.applicationContext); "READY" }
+        catch (t: Throwable) { appendLog("INIT_ERR: ${t.stackTraceToString()}"); "ERROR: ${t.message}" }
     }
 
     fun createOrder(ctx: Context, thread: String, totalMmk: Long): String = synchronized(lock) {
-        val app = ctx.applicationContext
-        ensureInitLocked(app)
-        val res = MpayNative.nativeCreateOrder(handle, thread, totalMmk, 1800L, nowSec(), bootCount(app), rng.nextLong() and 0x7fffffffffffffffL)
-        saveLocked(app); appendLog("ORDER: $res"); res
+        try {
+            val app = ctx.applicationContext
+            ensureInitLocked(app)
+            val res = MpayNative.nativeCreateOrder(handle, thread, totalMmk, 1800L, nowSec(), bootCount(app), rng.nextLong() and 0x7fffffffffffffffL)
+            saveLocked(app)
+            appendLog("ORDER: $res")
+            res
+        } catch (t: Throwable) {
+            val err = "{\"ok\":false,\"error\":\"KOTLIN_ERR\",\"detail\":\"${t.message}\"}"
+            appendLog("ORDER_ERR: ${t.stackTraceToString()}")
+            err
+        }
     }
 
     fun onNotification(ctx: Context, pkg: String, slot: String, title: String, body: String, postedTs: Long): String = synchronized(lock) {
-        val app = ctx.applicationContext
-        ensureInitLocked(app)
-        val sig = CertExtractor.getSigningSha256(app, pkg)
-        val res = MpayNative.nativeIngestNotification(handle, pkg, sig, slot, title, body, postedTs, nowSec(), bootCount(app))
-        val obj = JSONObject(res)
-        if (obj.optBoolean("ok", false)) {
-            saveLocked(app)
-            val st = obj.optString("status")
-            if (st == "CREATED" || st == "MERGED_DUPLICATE") {
-                val v = MpayNative.nativeVerifyAndApply(handle, obj.optLong("ledger_id"), -1L, null, nowSec(), bootCount(app))
-                saveLocked(app); appendLog("NOTIF[$pkg]: $res -> $v"); return v
+        try {
+            val app = ctx.applicationContext
+            ensureInitLocked(app)
+            val sig = CertExtractor.getSigningSha256(app, pkg)
+            val res = MpayNative.nativeIngestNotification(handle, pkg, sig, slot, title, body, postedTs, nowSec(), bootCount(app))
+            val obj = JSONObject(res)
+            if (obj.optBoolean("ok", false)) {
+                saveLocked(app)
+                val st = obj.optString("status")
+                if (st == "CREATED" || st == "MERGED_DUPLICATE") {
+                    val v = MpayNative.nativeVerifyAndApply(handle, obj.optLong("ledger_id"), -1L, null, nowSec(), bootCount(app))
+                    saveLocked(app)
+                    appendLog("NOTIF[$pkg]: $res -> $v")
+                    return v
+                }
             }
+            appendLog("NOTIF[$pkg]: $res")
+            res
+        } catch (t: Throwable) {
+            appendLog("NOTIF_ERR[$pkg]: ${t.message}")
+            "{\"ok\":false,\"error\":\"NOTIF_ERR\"}"
         }
-        appendLog("NOTIF[$pkg]: $res"); res
     }
 
     fun onSms(ctx: Context, sender: String, body: String, recvTs: Long): String = synchronized(lock) {
-        val app = ctx.applicationContext
-        ensureInitLocked(app)
-        val res = MpayNative.nativeIngestSms(handle, sender, "sms_default", body, recvTs, nowSec(), bootCount(app))
-        val obj = JSONObject(res)
-        if (obj.optBoolean("ok", false)) {
-            saveLocked(app)
-            val st = obj.optString("status")
-            if (st == "CREATED" || st == "MERGED_DUPLICATE") {
-                val v = MpayNative.nativeVerifyAndApply(handle, obj.optLong("ledger_id"), -1L, null, nowSec(), bootCount(app))
-                saveLocked(app); appendLog("SMS[$sender]: $res -> $v"); return v
+        try {
+            val app = ctx.applicationContext
+            ensureInitLocked(app)
+            val res = MpayNative.nativeIngestSms(handle, sender, "sms_default", body, recvTs, nowSec(), bootCount(app))
+            val obj = JSONObject(res)
+            if (obj.optBoolean("ok", false)) {
+                saveLocked(app)
+                val st = obj.optString("status")
+                if (st == "CREATED" || st == "MERGED_DUPLICATE") {
+                    val v = MpayNative.nativeVerifyAndApply(handle, obj.optLong("ledger_id"), -1L, null, nowSec(), bootCount(app))
+                    saveLocked(app)
+                    appendLog("SMS[$sender]: $res -> $v")
+                    return v
+                }
             }
+            appendLog("SMS[$sender]: $res")
+            res
+        } catch (t: Throwable) {
+            appendLog("SMS_ERR[$sender]: ${t.message}")
+            "{\"ok\":false,\"error\":\"SMS_ERR\"}"
         }
-        appendLog("SMS[$sender]: $res"); res
     }
 
     fun manualVerify(ctx: Context, lid: Long, oid: Long, memo: String?): String = synchronized(lock) {
-        val app = ctx.applicationContext
-        ensureInitLocked(app)
-        val res = MpayNative.nativeVerifyAndApply(handle, lid, oid, memo, nowSec(), bootCount(app))
-        saveLocked(app); appendLog("VERIFY[L=$lid]: $res"); res
+        try {
+            val app = ctx.applicationContext
+            ensureInitLocked(app)
+            val res = MpayNative.nativeVerifyAndApply(handle, lid, oid, memo, nowSec(), bootCount(app))
+            saveLocked(app)
+            appendLog("VERIFY[L=$lid]: $res")
+            res
+        } catch (t: Throwable) {
+            appendLog("VERIFY_ERR: ${t.message}")
+            "{\"ok\":false,\"error\":\"VERIFY_ERR\"}"
+        }
     }
 }

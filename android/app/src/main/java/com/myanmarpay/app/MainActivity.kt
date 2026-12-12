@@ -1,8 +1,10 @@
 package com.myanmarpay.app
 import android.Manifest
+import android.app.ActivityManager
 import android.content.*
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
@@ -13,6 +15,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
+import java.io.File
 
 class MainActivity : AppCompatActivity() {
     private lateinit var statusText: TextView
@@ -21,6 +24,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        installCrashRecorder()
         val initState = EngineCoordinator.init(this)
         ListenerWatchdogWorker.schedule(this)
 
@@ -48,16 +52,12 @@ class MainActivity : AppCompatActivity() {
             }
         })
         col.addView(Button(this).apply {
-            text = "Android 15/16 Restricted Settings Guide"
-            setOnClickListener {
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Restricted Settings Unlock")
-                    .setMessage("1. Open App Info\n2. Tap top-right 3 dots (⋮)\n3. Tap 'Allow restricted settings'\n4. Enable Notification Listener.")
-                    .setPositiveButton("Open App Info") { _, _ ->
-                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply { data = Uri.fromParts("package", packageName, null) })
-                    }
-                    .setNegativeButton("Close", null).show()
-            }
+            text = "4. Inspect Installed Wallet Certs (Step 4A)"
+            setOnClickListener { showWalletCertsDialog() }
+        })
+        col.addView(Button(this).apply {
+            text = "Show Last Crash / OS Exit Reason"
+            setOnClickListener { showCrashInfoDialog() }
         })
 
         val etBuyer = EditText(this).apply { hint = "Customer Name (e.g. Ma Moe)" }
@@ -66,16 +66,26 @@ class MainActivity : AppCompatActivity() {
         col.addView(Button(this).apply {
             text = "Create #XXXX Express Order"
             setOnClickListener {
-                val amt = etAmount.text.toString().toLongOrNull() ?: 0L
-                if (amt <= 0L) return@setOnClickListener
-                val res = EngineCoordinator.createOrder(this@MainActivity, etBuyer.text.toString().ifBlank { "Customer" }, amt)
-                val obj = JSONObject(res)
-                if (obj.optBoolean("ok", false)) {
-                    val code = obj.optString("memo_code")
-                    lastMemoReply = "ငွေလွှဲလျှင် မှတ်ချက်တွင် $code ထည့်ပေးပါ ($amt Ks)"
-                    Toast.makeText(this@MainActivity, "Order Code: $code", Toast.LENGTH_LONG).show()
+                try {
+                    val amt = etAmount.text.toString().trim().toLongOrNull() ?: 0L
+                    if (amt <= 0L) {
+                        Toast.makeText(this@MainActivity, "Enter valid amount", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    val res = EngineCoordinator.createOrder(this@MainActivity, etBuyer.text.toString().ifBlank { "Customer" }, amt)
+                    val obj = JSONObject(res)
+                    if (obj.optBoolean("ok", false)) {
+                        val code = obj.optString("memo_code")
+                        lastMemoReply = "ငွေလွှဲလျှင် မှတ်ချက်တွင် $code ထည့်ပေးပါ ($amt Ks)"
+                        Toast.makeText(this@MainActivity, "Order Code: $code", Toast.LENGTH_LONG).show()
+                    } else {
+                        Toast.makeText(this@MainActivity, "Order Error: $res", Toast.LENGTH_LONG).show()
+                    }
+                    refreshStatus(initState)
+                } catch (t: Throwable) {
+                    EngineCoordinator.appendLog("UI_ERR: ${t.stackTraceToString()}")
+                    refreshStatus(initState)
                 }
-                refreshStatus(initState)
             }
         })
         col.addView(Button(this).apply {
@@ -109,6 +119,65 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onResume() { super.onResume(); refreshStatus("READY") }
+
+    private fun installCrashRecorder() {
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try {
+                File(filesDir, "last_crash.txt").writeText(e.stackTraceToString())
+            } catch (_: Throwable) {}
+            prev?.uncaughtException(t, e)
+        }
+    }
+
+    private fun showCrashInfoDialog() {
+        val sb = StringBuilder()
+        val f = File(filesDir, "last_crash.txt")
+        if (f.exists()) sb.append("=== Last Java/Kotlin Crash ===\n").append(f.readText().take(1200)).append("\n\n")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                val exits = am.getHistoricalProcessExitReasons(packageName, 0, 3)
+                sb.append("=== OS Historical Exit Reasons ===\n")
+                for (ex in exits) {
+                    sb.append("Reason=${ex.reason} Status=${ex.status} Desc=${ex.description}\n")
+                    val trace = ex.traceInputStream?.bufferedReader()?.readText()?.take(1000)
+                    if (!trace.isNullOrBlank()) sb.append(trace).append("\n")
+                }
+            } catch (t: Throwable) { sb.append("ExitInfo Err: ${t.message}\n") }
+        }
+        val msg = sb.toString().ifBlank { "No crash recorded." }
+        AlertDialog.Builder(this)
+            .setTitle("Crash & Exit Diagnostics")
+            .setMessage(msg)
+            .setPositiveButton("Copy") { _, _ ->
+                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Crash", msg))
+            }
+            .setNegativeButton("Close", null).show()
+    }
+
+    private fun showWalletCertsDialog() {
+        val pkgs = listOf(
+            "com.kbzbank.kbzpay",
+            "mm.com.wavemoney.wavepay",
+            "com.cbbank.cbpay",
+            "com.ayabank.ayapay",
+            "com.uab.uabpay",
+            "com.yomabank.next"
+        )
+        val out = pkgs.joinToString("\n\n") { pkg ->
+            val sha = CertExtractor.getSigningSha256(this, pkg)
+            "$pkg:\n${if (sha.isEmpty()) "NOT INSTALLED" else sha}"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Installed Wallet Certs (SHA-256)")
+            .setMessage(out)
+            .setPositiveButton("Copy All") { _, _ ->
+                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Certs", out))
+                Toast.makeText(this, "Copied Certs!", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Close", null).show()
+    }
 
     private fun isNotifEnabled(): Boolean {
         val cn = ComponentName(this, NotificationCaptureService::class.java).flattenToString()
