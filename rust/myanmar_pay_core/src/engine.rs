@@ -49,6 +49,14 @@ impl VerificationEngine {
         self.clock.hwm()
     }
 
+    pub fn find_by_canon_txn_id(&self, wallet: Option<WalletKind>, raw_txn_id: &str) -> Option<&LedgerEntry> {
+        let cid = Self::canonicalize_txn_id(Some(raw_txn_id))?;
+        self.ledger.values().find(|e| {
+            wallet.map(|w| w == e.wallet).unwrap_or(true)
+                && e.canon_txn_id.as_deref() == Some(cid.as_str())
+        })
+    }
+
     /// Verifies cryptographic continuity of the entire local audit log (Fix #16).
     pub fn verify_audit_chain(&self) -> bool {
         let mut expected_prev = GENESIS_HASH.to_string();

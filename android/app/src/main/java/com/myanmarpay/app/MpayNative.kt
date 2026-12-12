@@ -10,6 +10,7 @@ object MpayNative {
     external fun nativeCreateOrder(handle: Long, thread: String, totalMmk: Long, ttlSec: Long, nowSec: Long, bootCount: Long, entropy: Long): String
     external fun nativeIngestNotification(handle: Long, pkg: String, sig: String, slot: String, title: String, body: String, postedTs: Long, nowSec: Long, bootCount: Long): String
     external fun nativeIngestSms(handle: Long, sender: String, slot: String, body: String, recvTs: Long, nowSec: Long, bootCount: Long): String
+    external fun nativeCheckSlipOcr(handle: Long, ocrText: String, slipMemo: String?, nowSec: Long, bootCount: Long): String
     external fun nativeVerifyAndApply(handle: Long, ledgerId: Long, scopedOrderId: Long, slipMemo: String?, nowSec: Long, bootCount: Long): String
     external fun nativeFree(handle: Long)
 }

@@ -70,6 +70,7 @@ pub fn classify_direction(normalized_text: &str) -> Option<Direction> {
         "received ",
         " received",
         "ရရှိ",
+        "လုပ်ဆောင်မှုအောင်မြင်",
         "လက်ခံရရှိ",
         "ငွေလွှဲဝင်",
         "ငွေဝင်",

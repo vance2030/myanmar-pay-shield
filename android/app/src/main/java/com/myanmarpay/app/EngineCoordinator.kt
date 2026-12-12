@@ -55,13 +55,10 @@ object EngineCoordinator {
             val app = ctx.applicationContext
             ensureInitLocked(app)
             val res = MpayNative.nativeCreateOrder(handle, thread, totalMmk, 1800L, nowSec(), bootCount(app), rng.nextLong() and 0x7fffffffffffffffL)
-            saveLocked(app)
-            appendLog("ORDER: $res")
-            res
+            saveLocked(app); appendLog("ORDER: $res"); res
         } catch (t: Throwable) {
-            val err = "{\"ok\":false,\"error\":\"KOTLIN_ERR\",\"detail\":\"${t.message}\"}"
             appendLog("ORDER_ERR: ${t.stackTraceToString()}")
-            err
+            "{\"ok\":false,\"error\":\"KOTLIN_ERR\",\"detail\":\"${t.message}\"}"
         }
     }
 
@@ -77,17 +74,11 @@ object EngineCoordinator {
                 val st = obj.optString("status")
                 if (st == "CREATED" || st == "MERGED_DUPLICATE") {
                     val v = MpayNative.nativeVerifyAndApply(handle, obj.optLong("ledger_id"), -1L, null, nowSec(), bootCount(app))
-                    saveLocked(app)
-                    appendLog("NOTIF[$pkg]: $res -> $v")
-                    return v
+                    saveLocked(app); appendLog("NOTIF[$pkg]: $res -> $v"); return v
                 }
                 appendLog("NOTIF[$pkg]: $res")
-            } else {
-                val detail = obj.optString("detail")
-                // Suppress noisy non-wallet OS notifications; keep spoofing/template errors visible
-                if (detail != "UntrustedPackage") {
-                    appendLog("NOTIF[$pkg]: $res | title=$title | body=$body")
-                }
+            } else if (obj.optString("detail") != "UntrustedPackage") {
+                appendLog("NOTIF[$pkg]: $res | title=$title | body=$body")
             }
             res
         } catch (t: Throwable) {
@@ -107,16 +98,25 @@ object EngineCoordinator {
                 val st = obj.optString("status")
                 if (st == "CREATED" || st == "MERGED_DUPLICATE") {
                     val v = MpayNative.nativeVerifyAndApply(handle, obj.optLong("ledger_id"), -1L, null, nowSec(), bootCount(app))
-                    saveLocked(app)
-                    appendLog("SMS[$sender]: $res -> $v")
-                    return v
+                    saveLocked(app); appendLog("SMS[$sender]: $res -> $v"); return v
                 }
             }
-            appendLog("SMS[$sender]: $res")
-            res
+            appendLog("SMS[$sender]: $res"); res
         } catch (t: Throwable) {
             appendLog("SMS_ERR[$sender]: ${t.message}")
             "{\"ok\":false,\"error\":\"SMS_ERR\"}"
+        }
+    }
+
+    fun checkSlipOcr(ctx: Context, ocrText: String, slipMemo: String?): String = synchronized(lock) {
+        try {
+            val app = ctx.applicationContext
+            ensureInitLocked(app)
+            val res = MpayNative.nativeCheckSlipOcr(handle, ocrText, slipMemo, nowSec(), bootCount(app))
+            saveLocked(app); appendLog("SLIP_OCR: $res"); res
+        } catch (t: Throwable) {
+            appendLog("SLIP_ERR: ${t.message}")
+            "{\"ok\":false,\"error\":\"SLIP_ERR\"}"
         }
     }
 
@@ -125,9 +125,7 @@ object EngineCoordinator {
             val app = ctx.applicationContext
             ensureInitLocked(app)
             val res = MpayNative.nativeVerifyAndApply(handle, lid, oid, memo, nowSec(), bootCount(app))
-            saveLocked(app)
-            appendLog("VERIFY[L=$lid]: $res")
-            res
+            saveLocked(app); appendLog("VERIFY[L=$lid]: $res"); res
         } catch (t: Throwable) {
             appendLog("VERIFY_ERR: ${t.message}")
             "{\"ok\":false,\"error\":\"VERIFY_ERR\"}"

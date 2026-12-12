@@ -97,8 +97,8 @@ fn parse_normalized_payload(
     boot_count: u64,
 ) -> Result<IncomingEvent, ParseError> {
     let direction = classify_direction(norm).ok_or(ParseError::UnrecognizedTemplate)?;
-    let amount = extract_currency_amount(norm)?;
-    let raw_txn_id = extract_txn_id(norm);
+    let amount = extract_currency_amount_pub(norm)?;
+    let raw_txn_id = extract_txn_id_pub(norm);
     let sender_hint = extract_sender_hint(norm);
 
     let memo_text = if source == TrustSource::AppNotification && !policy.capability.exposes_memo_in_push {
@@ -127,7 +127,7 @@ fn parse_normalized_payload(
 
 /// Extracts exact integer MMK strictly adjacent to a currency marker (Ks / MMK / Kyat / ကျပ်),
 /// preventing phone numbers or Ref IDs from being misread as amounts.
-fn extract_currency_amount(norm: &str) -> Result<Mmk, ParseError> {
+pub fn extract_currency_amount_pub(norm: &str) -> Result<Mmk, ParseError> {
     let lower = norm.to_ascii_lowercase();
     let units = ["mmk", "kyats", "kyat", "ks", "ကျပ်"];
 
@@ -136,12 +136,12 @@ fn extract_currency_amount(norm: &str) -> Result<Mmk, ParseError> {
         let mut search_from = 0usize;
         while let Some(rel) = lower[search_from..].find(unit) {
             let unit_start = search_from + rel;
-            let before = norm[..unit_start].trim_end();
+            let before = norm[..unit_start].trim_end_matches(|c: char| c.is_whitespace() || c == '(' || c == '[' || c == ':');
             if let Some(num_str) = trailing_number_token(before) {
                 return parse_exact_kyat_token(num_str);
             }
             // 2) Also support "<currency_unit> <number>" (e.g., "MMK 25,000")
-            let after = norm[unit_start + unit.len()..].trim_start();
+            let after = norm[unit_start + unit.len()..].trim_start_matches(|c: char| c.is_whitespace() || c == ')' || c == ']' || c == ':');
             if let Some(num_str) = leading_number_token(after) {
                 return parse_exact_kyat_token(num_str);
             }
@@ -211,7 +211,7 @@ fn parse_exact_kyat_token(token: &str) -> Result<Mmk, ParseError> {
     Mmk::new(val).map_err(|_| ParseError::InvalidAmountFormat)
 }
 
-fn extract_txn_id(norm: &str) -> Option<String> {
+pub fn extract_txn_id_pub(norm: &str) -> Option<String> {
     let lower = norm.to_ascii_lowercase();
     let markers = [
         "txn id:",
@@ -224,6 +224,7 @@ fn extract_txn_id(norm: &str) -> Option<String> {
         "trans no:",
         "ref.",
         "ငွေလွှဲအမှတ်",
+        "လုပ်ဆောင်မှုအမှတ်",
         "ref no:",
         "ref:",
         "id:",

@@ -1,6 +1,5 @@
 package com.myanmarpay.app
 import android.Manifest
-import android.app.ActivityManager
 import android.content.*
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -10,6 +9,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.text.InputType
 import android.widget.*
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -22,6 +22,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var logText: TextView
     private var lastMemoReply = ""
     private var engineState = "INIT"
+
+    private val pickSlipLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) analyzeSlipUri(uri)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,28 +45,27 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         })
         col.addView(Button(this).apply {
-            text = "2. Grant SMS Fallback Permission"
+            text = "2. Grant SMS + Battery Whitelist"
             setOnClickListener {
                 ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS), 101)
-            }
-        })
-        col.addView(Button(this).apply {
-            text = "3. Whitelist Battery Optimization"
-            setOnClickListener {
                 startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply { data = Uri.parse("package:$packageName") })
             }
         })
         col.addView(Button(this).apply {
-            text = "4. Auto-Scan Installed Wallet Certs (Step 4A)"
-            setOnClickListener { showWalletCertsDialog() }
+            text = "3. China ROM Push Fix (Google Play Services)"
+            setOnClickListener { showChinaRomPushDialog() }
         })
         col.addView(Button(this).apply {
-            text = "Show Last Crash / OS Exit Reason"
-            setOnClickListener { showCrashInfoDialog() }
+            text = "4. Scan Slip Image (Offline ML Kit OCR)"
+            setOnClickListener { pickSlipLauncher.launch("image/*") }
+        })
+        col.addView(Button(this).apply {
+            text = "5. Auto-Scan Installed Wallet Certs"
+            setOnClickListener { showWalletCertsDialog() }
         })
 
-        val etBuyer = EditText(this).apply { hint = "Customer Name (e.g. Ma Moe)" }
-        val etAmount = EditText(this).apply { hint = "Amount MMK (e.g. 25000)"; inputType = InputType.TYPE_CLASS_NUMBER }
+        val etBuyer = EditText(this).apply { hint = "Customer Name (e.g. Ma Hla)" }
+        val etAmount = EditText(this).apply { hint = "Amount MMK (e.g. 1000)"; inputType = InputType.TYPE_CLASS_NUMBER }
         col.addView(etBuyer); col.addView(etAmount)
         col.addView(Button(this).apply {
             text = "Create #XXXX Express Order"
@@ -117,6 +120,70 @@ class MainActivity : AppCompatActivity() {
         setContentView(root)
         EngineCoordinator.setListener { runOnUiThread { refreshStatus(engineState) } }
         refreshStatus(engineState)
+        handleIncomingShare(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIncomingShare(intent)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun handleIncomingShare(i: Intent?) {
+        if (i?.action == Intent.ACTION_SEND && i.type?.startsWith("image/") == true) {
+            val uri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                i.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            if (uri != null) analyzeSlipUri(uri)
+        }
+    }
+
+    private fun analyzeSlipUri(uri: Uri) {
+        Toast.makeText(this, "Scanning Slip Offline...", Toast.LENGTH_SHORT).show()
+        SlipAnalyzer.analyzeUri(this, uri) { summary ->
+            runOnUiThread {
+                AlertDialog.Builder(this)
+                    .setTitle("Offline Slip Scan Result")
+                    .setMessage(summary)
+                    .setPositiveButton("OK", null)
+                    .show()
+                refreshStatus(engineState)
+            }
+        }
+    }
+
+    private fun showChinaRomPushDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("China ROM Push Notification Fix (${Build.MANUFACTURER})")
+            .setMessage(
+                "For KBZPay FCM push notifications to arrive on Xiaomi/China ROM:\n" +
+                    "1. Open Google Play Services info -> Enable Notifications, Autostart & Battery 'No restrictions'\n" +
+                    "2. Do the same for KBZPay\n" +
+                    "3. Reboot phone once."
+            )
+            .setPositiveButton("Open Google Play Services") { _, _ ->
+                try {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", "com.google.android.gms", null)
+                    })
+                } catch (_: Throwable) {
+                    Toast.makeText(this, "Google Play Services not found", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNeutralButton("Xiaomi Autostart") { _, _ ->
+                try {
+                    startActivity(Intent().setComponent(ComponentName(
+                        "com.miui.securitycenter",
+                        "com.miui.permcenter.autostart.AutoStartManagementActivity"
+                    )))
+                } catch (_: Throwable) {
+                    Toast.makeText(this, "Open Security -> Permissions -> Autostart manually", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     override fun onResume() { super.onResume(); refreshStatus(engineState) }
@@ -129,44 +196,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showCrashInfoDialog() {
-        val sb = StringBuilder()
-        val f = File(filesDir, "last_crash.txt")
-        if (f.exists()) sb.append("=== Last Java/Kotlin Crash ===\n").append(f.readText().take(1200)).append("\n\n")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            try {
-                val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-                val exits = am.getHistoricalProcessExitReasons(packageName, 0, 3)
-                sb.append("=== OS Historical Exit Reasons ===\n")
-                for (ex in exits) {
-                    sb.append("Reason=${ex.reason} Status=${ex.status} Desc=${ex.description}\n")
-                    val trace = ex.traceInputStream?.bufferedReader()?.readText()?.take(1000)
-                    if (!trace.isNullOrBlank()) sb.append(trace).append("\n")
-                }
-            } catch (t: Throwable) { sb.append("ExitInfo Err: ${t.message}\n") }
-        }
-        val msg = sb.toString().ifBlank { "No crash recorded." }
-        AlertDialog.Builder(this)
-            .setTitle("Crash & Exit Diagnostics")
-            .setMessage(msg)
-            .setPositiveButton("Copy") { _, _ ->
-                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Crash", msg))
-            }
-            .setNegativeButton("Close", null).show()
-    }
-
     @Suppress("DEPRECATION")
     private fun showWalletCertsDialog() {
         val keywords = listOf("kbz", "kpay", "wave", "cbpay", "cbbank", "aya", "uab", "yoma", "mab", "abank", "mytelpay", "mpitesan")
         val pm = packageManager
-        val apps = pm.getInstalledApplications(0)
-        val found = apps.mapNotNull { info ->
+        val found = pm.getInstalledApplications(0).mapNotNull { info ->
             val pkg = info.packageName
             val label = pm.getApplicationLabel(info).toString()
             val hay = "${pkg.lowercase()} ${label.lowercase()}"
             if (pkg != packageName && keywords.any { hay.contains(it) }) {
-                val sha = CertExtractor.getSigningSha256(this, pkg)
-                "$label\nPkg: $pkg\nSHA256: $sha"
+                "$label\nPkg: $pkg\nSHA256: ${CertExtractor.getSigningSha256(this, pkg)}"
             } else null
         }
         val out = if (found.isEmpty()) "No matching Myanmar wallet apps found." else found.joinToString("\n\n")
@@ -175,7 +214,6 @@ class MainActivity : AppCompatActivity() {
             .setMessage(out)
             .setPositiveButton("Copy All") { _, _ ->
                 (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Certs", out))
-                Toast.makeText(this, "Copied Certs!", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Close", null).show()
     }

@@ -12,6 +12,8 @@ extern char* mpay_ingest_notification(void* handle, const char* pkg, const char*
                                       uint64_t posted_ts, uint64_t now_sec, uint64_t boot_count);
 extern char* mpay_ingest_sms(void* handle, const char* sender, const char* slot, const char* body,
                              uint64_t recv_ts, uint64_t now_sec, uint64_t boot_count);
+extern char* mpay_check_slip_ocr(void* handle, const char* ocr_text, const char* slip_memo,
+                                 uint64_t now_sec, uint64_t boot_count);
 extern char* mpay_verify_and_apply(void* handle, uint64_t ledger_id, int64_t scoped_order_id,
                                    const char* slip_memo, uint64_t now_sec, uint64_t boot_count);
 extern void mpay_free_string(char* ptr);
@@ -87,6 +89,18 @@ JNIEXPORT jstring JNICALL Java_com_myanmarpay_app_MpayNative_nativeIngestSms(
     if (sender && se) (*env)->ReleaseStringUTFChars(env, sender, se);
     if (slot && sl) (*env)->ReleaseStringUTFChars(env, slot, sl);
     if (body && bo) (*env)->ReleaseStringUTFChars(env, body, bo);
+    return consume_rust_str(env, res);
+}
+
+JNIEXPORT jstring JNICALL Java_com_myanmarpay_app_MpayNative_nativeCheckSlipOcr(
+    JNIEnv* env, jclass cls, jlong handle, jstring ocrText, jstring slipMemo,
+    jlong nowSec, jlong bootCount) {
+    (void)cls;
+    const char* ot = ocrText ? (*env)->GetStringUTFChars(env, ocrText, NULL) : "";
+    const char* mo = slipMemo ? (*env)->GetStringUTFChars(env, slipMemo, NULL) : NULL;
+    char* res = mpay_check_slip_ocr((void*)(intptr_t)handle, ot, mo, (uint64_t)nowSec, (uint64_t)bootCount);
+    if (ocrText && ot) (*env)->ReleaseStringUTFChars(env, ocrText, ot);
+    if (slipMemo && mo) (*env)->ReleaseStringUTFChars(env, slipMemo, mo);
     return consume_rust_str(env, res);
 }
 

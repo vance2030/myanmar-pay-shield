@@ -188,3 +188,17 @@ fn test_end_to_end_parser_into_core_express_lane_and_dedup() {
     );
     assert!(eng.verify_audit_chain());
 }
+
+#[test]
+fn test_kbzpay_parenthesis_slip_ocr() {
+    use myanmar_pay_parser::parse_slip_ocr_text;
+    let latin_ocr = "+5,000.00 (Ks)\n12/12/2026 10:55:37\n01004363031513763303\nSai Kham Aung (******6707)\n+5,000.00 Ks\n#JT2A";
+    let slip = parse_slip_ocr_text(latin_ocr);
+    assert!(!slip.is_outflow);
+    assert_eq!(slip.amount, Some(Mmk::new(5_000).unwrap()));
+    assert_eq!(slip.txn_id.as_deref(), Some("01004363031513763303"));
+    assert_eq!(slip.memo_code.unwrap().to_string(), "#JT2A");
+
+    let out_slip = parse_slip_ocr_text("-5,000.00 (Ks)\n01004363031513763303");
+    assert!(out_slip.is_outflow);
+}

@@ -7,7 +7,8 @@ use myanmar_pay_core::{
     IngestOutcome, LedgerId, Mmk, OrderId, VerificationEngine, VerifyOutcome,
 };
 use myanmar_pay_parser::{
-    parse_notification, parse_sms, RawNotification, RawSms, WalletPolicyRegistry,
+    parse_notification, parse_slip_ocr_text, parse_sms, RawNotification, RawSms,
+    WalletPolicyRegistry,
 };
 
 use crate::codec::{decode_snapshot, encode_snapshot};
@@ -145,6 +146,50 @@ impl PayBridge {
             }
             Err(e) => json_err("INGEST_FAILED", &format!("{:?}", e)),
         }
+    }
+
+    pub fn check_slip_ocr(
+        &mut self,
+        ocr_text: &str,
+        slip_memo_override: Option<&str>,
+        now_sec: u64,
+        boot_count: u64,
+    ) -> String {
+        let parsed = parse_slip_ocr_text(ocr_text);
+        if parsed.is_outflow {
+            return "{\"ok\":false,\"status\":\"OUTFLOW_SLIP_REJECTED\"}".to_string();
+        }
+        let amt_u64 = parsed.amount.map(|a| a.get()).unwrap_or(0);
+        let txn_str = parsed.txn_id.as_deref().unwrap_or("");
+        let code_str = parsed.memo_code.map(|c| c.to_string()).unwrap_or_default();
+
+        if let Some(ref tid) = parsed.txn_id {
+            if let Some(entry) = self.engine.find_by_canon_txn_id(None, tid).cloned() {
+                return match entry.status {
+                    myanmar_pay_core::TxnStatus::Consumed { order_id } => format!(
+                        "{{\"ok\":false,\"status\":\"DUPLICATE_REPLAY\",\"existing_order_id\":{},\"txn_id\":\"{}\",\"amount\":{}}}",
+                        order_id.0,
+                        escape_json(tid),
+                        amt_u64
+                    ),
+                    myanmar_pay_core::TxnStatus::Unclaimed => {
+                        let memo_hint = slip_memo_override.or(if code_str.is_empty() {
+                            None
+                        } else {
+                            Some(code_str.as_str())
+                        });
+                        self.verify_and_apply(entry.id.0, None, memo_hint, now_sec, boot_count)
+                    }
+                };
+            }
+        }
+
+        format!(
+            "{{\"ok\":true,\"status\":\"SLIP_UNVERIFIED_NO_LEDGER_MATCH\",\"amount\":{},\"txn_id\":\"{}\",\"memo_code\":\"{}\"}}",
+            amt_u64,
+            escape_json(txn_str),
+            escape_json(&code_str)
+        )
     }
 
     pub fn verify_and_apply(
@@ -431,4 +476,37 @@ pub unsafe extern "C" fn mpay_engine_free(handle: *mut EngineHandle) {
     if !handle.is_null() {
         let _ = Box::from_raw(handle);
     }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn mpay_check_slip_ocr(
+    handle: *mut EngineHandle,
+    ocr_text: *const c_char,
+    slip_memo: *const c_char,
+    now_sec: u64,
+    boot_count: u64,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        if handle.is_null() {
+            return to_c_str(json_err("NULL_HANDLE", "engine handle is null"));
+        }
+        let ocr_s = match read_c_str(ocr_text) {
+            Ok(s) => s,
+            Err(e) => return to_c_str(json_err("BAD_INPUT", e)),
+        };
+        let memo_opt = if slip_memo.is_null() {
+            None
+        } else {
+            match read_c_str(slip_memo) {
+                Ok(s) if !s.is_empty() => Some(s),
+                _ => None,
+            }
+        };
+        let mut guard = match (*handle).inner.lock() {
+            Ok(g) => g,
+            Err(_) => return to_c_str(json_err("MUTEX_POISONED", "lock failed")),
+        };
+        to_c_str(guard.check_slip_ocr(ocr_s, memo_opt, now_sec, boot_count))
+    }));
+    res.unwrap_or_else(|_| to_c_str(json_err("PANIC", "unexpected panic")))
 }
