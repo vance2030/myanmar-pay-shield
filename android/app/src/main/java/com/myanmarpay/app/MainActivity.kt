@@ -27,7 +27,6 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         installCrashRecorder()
         engineState = EngineCoordinator.init(this)
-        val initState = engineState
         ListenerWatchdogWorker.schedule(this)
 
         val root = ScrollView(this)
@@ -54,7 +53,7 @@ class MainActivity : AppCompatActivity() {
             }
         })
         col.addView(Button(this).apply {
-            text = "4. Inspect Installed Wallet Certs (Step 4A)"
+            text = "4. Auto-Scan Installed Wallet Certs (Step 4A)"
             setOnClickListener { showWalletCertsDialog() }
         })
         col.addView(Button(this).apply {
@@ -83,10 +82,10 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         Toast.makeText(this@MainActivity, "Order Error: $res", Toast.LENGTH_LONG).show()
                     }
-                    refreshStatus(initState)
+                    refreshStatus(engineState)
                 } catch (t: Throwable) {
                     EngineCoordinator.appendLog("UI_ERR: ${t.stackTraceToString()}")
-                    refreshStatus(initState)
+                    refreshStatus(engineState)
                 }
             }
         })
@@ -109,15 +108,15 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 val lid = etLid.text.toString().toLongOrNull() ?: return@setOnClickListener
                 EngineCoordinator.manualVerify(this@MainActivity, lid, etOid.text.toString().toLongOrNull() ?: -1L, etMemo.text.toString().ifBlank { null })
-                refreshStatus(initState)
+                refreshStatus(engineState)
             }
         })
 
         logText = TextView(this).apply { textSize = 12f }
         col.addView(logText)
         setContentView(root)
-        EngineCoordinator.setListener { runOnUiThread { refreshStatus(initState) } }
-        refreshStatus(initState)
+        EngineCoordinator.setListener { runOnUiThread { refreshStatus(engineState) } }
+        refreshStatus(engineState)
     }
 
     override fun onResume() { super.onResume(); refreshStatus(engineState) }
@@ -125,9 +124,7 @@ class MainActivity : AppCompatActivity() {
     private fun installCrashRecorder() {
         val prev = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
-            try {
-                File(filesDir, "last_crash.txt").writeText(e.stackTraceToString())
-            } catch (_: Throwable) {}
+            try { File(filesDir, "last_crash.txt").writeText(e.stackTraceToString()) } catch (_: Throwable) {}
             prev?.uncaughtException(t, e)
         }
     }
@@ -158,21 +155,23 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("Close", null).show()
     }
 
+    @Suppress("DEPRECATION")
     private fun showWalletCertsDialog() {
-        val pkgs = listOf(
-            "com.kbzbank.kbzpay",
-            "mm.com.wavemoney.wavepay",
-            "com.cbbank.cbpay",
-            "com.ayabank.ayapay",
-            "com.uab.uabpay",
-            "com.yomabank.next"
-        )
-        val out = pkgs.joinToString("\n\n") { pkg ->
-            val sha = CertExtractor.getSigningSha256(this, pkg)
-            "$pkg:\n${if (sha.isEmpty()) "NOT INSTALLED" else sha}"
+        val keywords = listOf("kbz", "kpay", "wave", "cbpay", "cbbank", "aya", "uab", "yoma", "mab", "abank", "mytelpay", "mpitesan")
+        val pm = packageManager
+        val apps = pm.getInstalledApplications(0)
+        val found = apps.mapNotNull { info ->
+            val pkg = info.packageName
+            val label = pm.getApplicationLabel(info).toString()
+            val hay = "${pkg.lowercase()} ${label.lowercase()}"
+            if (pkg != packageName && keywords.any { hay.contains(it) }) {
+                val sha = CertExtractor.getSigningSha256(this, pkg)
+                "$label\nPkg: $pkg\nSHA256: $sha"
+            } else null
         }
+        val out = if (found.isEmpty()) "No matching Myanmar wallet apps found." else found.joinToString("\n\n")
         AlertDialog.Builder(this)
-            .setTitle("Installed Wallet Certs (SHA-256)")
+            .setTitle("Installed Wallet Certs (${found.size})")
             .setMessage(out)
             .setPositiveButton("Copy All") { _, _ ->
                 (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Certs", out))
