@@ -21,11 +21,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusText: TextView
     private lateinit var logText: TextView
     private var lastMemoReply = ""
+    private var engineState = "INIT"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         installCrashRecorder()
-        val initState = EngineCoordinator.init(this)
+        engineState = EngineCoordinator.init(this)
+        val initState = engineState
         ListenerWatchdogWorker.schedule(this)
 
         val root = ScrollView(this)
@@ -118,7 +120,7 @@ class MainActivity : AppCompatActivity() {
         refreshStatus(initState)
     }
 
-    override fun onResume() { super.onResume(); refreshStatus("READY") }
+    override fun onResume() { super.onResume(); refreshStatus(engineState) }
 
     private fun installCrashRecorder() {
         val prev = Thread.getDefaultUncaughtExceptionHandler()
