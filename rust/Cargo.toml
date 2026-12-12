@@ -1,0 +1,7 @@
+[workspace]
+resolver = "2"
+members = [
+    "myanmar_pay_core",
+    "myanmar_pay_parser",
+    "myanmar_pay_ffi",
+]

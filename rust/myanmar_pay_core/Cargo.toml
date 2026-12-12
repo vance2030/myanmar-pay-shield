@@ -1,0 +1,8 @@
+[package]
+name = "myanmar_pay_core"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "myanmar_pay_core"
+path = "src/lib.rs"

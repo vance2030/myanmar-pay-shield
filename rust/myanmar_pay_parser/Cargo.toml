@@ -1,0 +1,11 @@
+[package]
+name = "myanmar_pay_parser"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+myanmar_pay_core = { path = "../myanmar_pay_core" }
+
+[lib]
+name = "myanmar_pay_parser"
+path = "src/lib.rs"

@@ -1,0 +1,13 @@
+[package]
+name = "myanmar_pay_ffi"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "myanmar_pay_ffi"
+path = "src/lib.rs"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+myanmar_pay_core = { path = "../myanmar_pay_core" }
+myanmar_pay_parser = { path = "../myanmar_pay_parser" }
